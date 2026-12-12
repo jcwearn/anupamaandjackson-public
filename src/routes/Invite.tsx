@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react'
+import React, { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { useOutletContext } from 'react-router-dom'
 import { inviteVariants, type InviteCard, type InviteVariant } from '../data/invites'
 import type { FloatingNavOutletContext } from '../layouts/FloatingNavLayout'
@@ -26,6 +26,20 @@ const supportsAvif = (): Promise<boolean> => {
   }
   return avifSupportPromise
 }
+
+// Read through useSyncExternalStore rather than mirrored into state by an
+// effect. The effect version set state synchronously on mount, which oxlint
+// 1.97's react(set-state-in-effect) rejects, and rightly: it cost a second
+// render on every visit. The server snapshot is false, which is what the old
+// useState(false) prerendered, so the HTML and hydration are unchanged.
+const DESKTOP_QUERY = '(min-width: 640px)'
+const subscribeDesktop = (onChange: () => void) => {
+  const mq = window.matchMedia(DESKTOP_QUERY)
+  mq.addEventListener('change', onChange)
+  return () => mq.removeEventListener('change', onChange)
+}
+const getDesktop = () => window.matchMedia(DESKTOP_QUERY).matches
+const getServerDesktop = () => false
 
 const preloadPromises = new Map<string, Promise<void>>()
 const preloadCompleted = new Set<string>()
@@ -103,7 +117,7 @@ const Invite: React.FC<Props> = ({ variant }) => {
   const [faceBIndex, setFaceBIndex] = useState(0)
   const [rsvpOpen, setRsvpOpen] = useState(false)
   const [zoomed, setZoomed] = useState(false)
-  const [isDesktop, setIsDesktop] = useState(false)
+  const isDesktop = useSyncExternalStore(subscribeDesktop, getDesktop, getServerDesktop)
   const [loadedCards, setLoadedCards] = useState<Set<string>>(
     () => new Set(cards.filter((c) => preloadCompleted.has(c.name)).map((c) => c.name)),
   )
@@ -144,35 +158,11 @@ const Invite: React.FC<Props> = ({ variant }) => {
     return () => window.removeEventListener('keydown', onKey)
   }, [zoomed])
 
-  useEffect(() => {
-    if (!revealed || rsvpOpen) return
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'ArrowLeft') {
-        e.preventDefault()
-        navigate(-1)
-      } else if (e.key === 'ArrowRight') {
-        e.preventDefault()
-        navigate(1)
-      }
-    }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [revealed, rsvpOpen, cardIndex, flipping, rotation, loadedCards])
-
   // Fade the floating hamburger out while zoomed on mobile, like the controls.
   useEffect(() => {
     setNavHidden(zoomed && !isDesktop)
     return () => setNavHidden(false)
   }, [zoomed, isDesktop, setNavHidden])
-
-  useEffect(() => {
-    const mq = window.matchMedia('(min-width: 640px)')
-    setIsDesktop(mq.matches)
-    const onChange = (e: MediaQueryListEvent) => setIsDesktop(e.matches)
-    mq.addEventListener('change', onChange)
-    return () => mq.removeEventListener('change', onChange)
-  }, [])
 
   useEffect(() => {
     let cancelled = false
@@ -235,6 +225,25 @@ const Invite: React.FC<Props> = ({ variant }) => {
 
     setTimeout(() => setFlipping(false), 700)
   }
+
+  // Below navigate, not with the other effects: oxlint 1.97's react(immutability)
+  // rejects reading a const before its declaration, even from an effect that
+  // only runs after render has finished initialising it.
+  useEffect(() => {
+    if (!revealed || rsvpOpen) return
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'ArrowLeft') {
+        e.preventDefault()
+        navigate(-1)
+      } else if (e.key === 'ArrowRight') {
+        e.preventDefault()
+        navigate(1)
+      }
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [revealed, rsvpOpen, cardIndex, flipping, rotation, loadedCards])
 
   const isFlapOpen = animationState !== 'closed'
   const isRising = animationState === 'rising' || animationState === 'rotating'
