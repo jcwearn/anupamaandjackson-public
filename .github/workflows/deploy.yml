@@ -16,7 +16,7 @@ permissions:
 
 jobs:
   deploy:
-    uses: jcwearn/workflows/.github/workflows/cloudflare-pages-deploy.yaml@df92a2074d2cf6c45f866d8bdfd1265b6b124c7b # v1.9.6
+    uses: jcwearn/workflows/.github/workflows/cloudflare-pages-deploy.yaml@f461700f5280fffe01888b740ee89788ec8992cd # v1.9.7
     with:
       # The PROJECT name, not the repo name. See wrangler.jsonc.
       project-name: anupama-and-jackson
